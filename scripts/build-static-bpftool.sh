@@ -18,6 +18,8 @@
 #              commit pinned below. Ignored if the source tree already exists.
 #   JOBS       Parallelism. Default: nproc.
 #   CLEAN      "1" to `make clean` bpftool before building. Default: 1.
+#   OUTPUT     Directory for build artifacts and the bpftool binary.
+#              Default: build in-tree (<repo>/src/).
 #
 # Build dependencies (Debian/Ubuntu): build-essential cmake git clang
 #   libelf-dev libz-dev libcap-dev libssl-dev pkg-config
@@ -37,6 +39,13 @@ LLVM_REF="${LLVM_REF:-721cddfd8f06}"
 
 JOBS="${JOBS:-$(nproc)}"
 CLEAN="${CLEAN:-1}"
+
+# bpftool's Makefile uses OUTPUT as a raw path prefix ($(OUTPUT)bpftool), so it
+# must end in "/". Without it, artifacts are scattered as /path/outputNAME and
+# the build fails to find its own generated vmlinux.h.
+OUTPUT="${OUTPUT:-$REPO_ROOT/src}"
+OUTPUT="${OUTPUT%/}/"
+mkdir -p "$OUTPUT"
 
 # The marker we treat as "LLVM is built": the BPF disassembler archive.
 LLVM_DISASM_LIB="$LLVM_BUILD/lib/libLLVMBPFDisassembler.a"
@@ -88,15 +97,15 @@ LLVM_CONFIG="$LLVM_BUILD/bin/llvm-config"
 # llvm-config -- the feature check swallows the error and disables LLVM.
 if [ "$CLEAN" = "1" ]; then
 	log "Cleaning previous bpftool build"
-	make -C "$REPO_ROOT/src" clean
+	OUTPUT="$OUTPUT" make -C "$REPO_ROOT/src" clean
 fi
 
 log "Building static bpftool (-j$JOBS)"
-LLVM_CONFIG="$LLVM_CONFIG" EXTRA_LDFLAGS=-static \
+LLVM_CONFIG="$LLVM_CONFIG" EXTRA_LDFLAGS=-static OUTPUT="$OUTPUT" \
 	make -j"$JOBS" -C "$REPO_ROOT/src"
 
 # --- step 3: verify --------------------------------------------------------
-BIN="$REPO_ROOT/src/bpftool"
+BIN="${OUTPUT}bpftool"
 [ -x "$BIN" ] || err "build reported success but $BIN is missing"
 
 if ! file "$BIN" | grep -q "statically linked"; then
